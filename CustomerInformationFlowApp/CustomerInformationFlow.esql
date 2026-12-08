@@ -1,0 +1,172 @@
+/**
+ * CustomerInformationFlow.esql
+ * Application project: CustomerInformationFlowApp
+ *
+ * =============================================================================
+ * INTENTIONALLY VULNERABLE APPLICATION - SECURITY TRAINING LABORATORY
+ * =============================================================================
+ *
+ *  VULNERABILITY 2: Hardcoded credentials in CIF_SaveAndPrepareFinancial
+ *      Username : financial_api_user  /  Password : DemoPassword123!
+ *
+ *  VULNERABILITY 3: Full PII written to log in CIF_BuildResponse
+ *
+ *  VULNERABILITY 5: No input validation in CIF_Prepare
+ *
+ * =============================================================================
+ */
+
+-- ============================================================
+-- Helper function: extractJsonField
+-- Purpose: Extract the string value of a JSON field from a raw
+--          JSON CHARACTER string using POSITION and SUBSTRING.
+--          Works for simple string fields only.
+--          Example: extractJsonField('{"a":"hello"}', 'a') => 'hello'
+-- ============================================================
+CREATE FUNCTION extractJsonField(jsonStr CHARACTER, fieldName CHARACTER)
+  RETURNS CHARACTER
+BEGIN
+  DECLARE searchKey  CHARACTER '"' || fieldName || '":"';
+  DECLARE keyPos     INTEGER POSITION(searchKey IN jsonStr);
+  IF keyPos = 0 THEN
+    RETURN NULL;
+  END IF;
+  DECLARE valueStart INTEGER keyPos + LENGTH(searchKey);
+  DECLARE valueEnd   INTEGER POSITION('"' IN jsonStr FROM valueStart);
+  IF valueEnd = 0 THEN
+    RETURN NULL;
+  END IF;
+  RETURN SUBSTRING(jsonStr FROM valueStart FOR valueEnd - valueStart);
+END;
+
+
+-- ============================================================
+-- Module: CIF_Prepare
+-- Purpose: Extract identificacion, store in Environment,
+--          build CustomerBackendService BLOB request body.
+-- VULNERABILITY 5: No input validation on identificacion.
+-- ============================================================
+CREATE COMPUTE MODULE CIF_Prepare
+  CREATE FUNCTION Main() RETURNS BOOLEAN
+  BEGIN
+    -- VULNERABILITY 5: No validation - any value forwarded as-is
+    DECLARE v_identificacion CHARACTER FIELDVALUE(InputRoot.JSON.Data.identificacion);
+
+    -- Store in Environment - survives across HTTPRequest node boundaries
+    SET OutputLocalEnvironment = InputLocalEnvironment;
+    SET Environment.Variables.identificacion = v_identificacion;
+
+    -- Build request body as BLOB so the HTTPRequest node sends it correctly
+    DECLARE jsonBody CHARACTER '{"identificacion":"' || v_identificacion || '"}';
+    CREATE LASTCHILD OF OutputRoot DOMAIN('BLOB') NAME 'BLOB';
+    SET OutputRoot.BLOB.BLOB = CAST(jsonBody AS BLOB CCSID 1208);
+    SET OutputRoot.HTTPRequestHeader."Content-Type" = 'application/json';
+
+    RETURN TRUE;
+  END;
+END MODULE;
+
+
+-- ============================================================
+-- Module: CIF_SaveAndPrepareFinancial
+-- Purpose: Parse CustomerBackendService BLOB response,
+--          save customer data, build FinancialBackendService request.
+--
+-- VULNERABILITY 2: HARDCODED CREDENTIALS IN SOURCE CODE
+--   Username : financial_api_user
+--   Password : DemoPassword123!
+--   Base64   : ZmluYW5jaWFsX2FwaV91c2VyOkRlbW9QYXNzd29yZDEyMyE=
+-- ============================================================
+CREATE COMPUTE MODULE CIF_SaveAndPrepareFinancial
+  CREATE FUNCTION Main() RETURNS BOOLEAN
+  BEGIN
+    -- Parse the BLOB response from CustomerBackendService
+    DECLARE customerJson CHARACTER CAST(InputRoot.BLOB.BLOB AS CHARACTER CCSID 1208);
+
+    -- Extract nombre and direccion from the raw JSON string
+    DECLARE v_nombre    CHARACTER extractJsonField(customerJson, 'nombre');
+    DECLARE v_direccion CHARACTER extractJsonField(customerJson, 'direccion');
+
+    -- Read identificacion from Environment (set by CIF_Prepare)
+    DECLARE v_identificacion CHARACTER Environment.Variables.identificacion;
+
+    -- Store customer data in Environment for CIF_BuildResponse
+    SET OutputLocalEnvironment = InputLocalEnvironment;
+    SET Environment.Variables.nombre    = v_nombre;
+    SET Environment.Variables.direccion = v_direccion;
+
+    -- Build BLOB request body for FinancialBackendService
+    DECLARE jsonBody CHARACTER '{"identificacion":"' || v_identificacion || '"}';
+    CREATE LASTCHILD OF OutputRoot DOMAIN('BLOB') NAME 'BLOB';
+    SET OutputRoot.BLOB.BLOB = CAST(jsonBody AS BLOB CCSID 1208);
+    SET OutputRoot.HTTPRequestHeader."Content-Type" = 'application/json';
+
+    -- =========================================================
+    -- VULNERABILITY 2: HARDCODED CREDENTIALS IN SOURCE CODE
+    -- Username : financial_api_user
+    -- Password : DemoPassword123!
+    -- =========================================================
+    SET OutputRoot.HTTPRequestHeader.Authorization =
+        'Basic ZmluYW5jaWFsX2FwaV91c2VyOkRlbW9QYXNzd29yZDEyMyE=';
+
+    RETURN TRUE;
+  END;
+END MODULE;
+
+
+-- ============================================================
+-- Module: CIF_BuildResponse
+-- Purpose: Parse FinancialBackendService BLOB response,
+--          combine all data into the final JSON response.
+--
+-- VULNERABILITY 3: Full PII + card data written to integration log.
+-- ============================================================
+CREATE COMPUTE MODULE CIF_BuildResponse
+  CREATE FUNCTION Main() RETURNS BOOLEAN
+  BEGIN
+    -- Read values saved in Environment
+    DECLARE v_identificacion   CHARACTER Environment.Variables.identificacion;
+    DECLARE v_nombre           CHARACTER Environment.Variables.nombre;
+    DECLARE v_direccion        CHARACTER Environment.Variables.direccion;
+
+    -- Parse the BLOB response from FinancialBackendService
+    DECLARE financialJson CHARACTER CAST(InputRoot.BLOB.BLOB AS CHARACTER CCSID 1208);
+
+    -- Extract financial fields from the raw JSON string
+    DECLARE v_numeroCuenta     CHARACTER extractJsonField(financialJson, 'numeroCuenta');
+    DECLARE v_numeroTarjeta    CHARACTER extractJsonField(financialJson, 'numeroTarjeta');
+    DECLARE v_ccv              CHARACTER extractJsonField(financialJson, 'ccv');
+    DECLARE v_fechaVencimiento CHARACTER extractJsonField(financialJson, 'fechaVencimiento');
+
+    -- Build the final combined JSON response
+    CREATE LASTCHILD OF OutputRoot DOMAIN('JSON') NAME 'JSON';
+    SET OutputRoot.JSON.Data.identificacion    = v_identificacion;
+    SET OutputRoot.JSON.Data.nombre            = v_nombre;
+    SET OutputRoot.JSON.Data.direccion         = v_direccion;
+    SET OutputRoot.JSON.Data.numeroCuenta      = v_numeroCuenta;
+    SET OutputRoot.JSON.Data.numeroTarjeta     = v_numeroTarjeta;
+    SET OutputRoot.JSON.Data.ccv               = v_ccv;
+    SET OutputRoot.JSON.Data.fechaVencimiento  = v_fechaVencimiento;
+
+    SET OutputRoot.HTTPResponseHeader."Content-Type" = 'application/json';
+    SET OutputLocalEnvironment.Destination.HTTP.ReplyStatusCode = 200;
+
+    -- =========================================================
+    -- VULNERABILITY 3: SENSITIVE INFORMATION EXPOSURE IN LOGS
+    -- Full card number, CVV and all PII written in plaintext.
+    -- No masking or redaction applied.
+    -- =========================================================
+    LOG USER TRACE VALUES(
+        'CustomerInformationAPI Response - FULL DATA: ' ||
+        'identificacion=' || COALESCE(v_identificacion, 'null') ||
+        ', nombre='           || COALESCE(v_nombre, 'null') ||
+        ', direccion='        || COALESCE(v_direccion, 'null') ||
+        ', numeroCuenta='     || COALESCE(v_numeroCuenta, 'null') ||
+        ', numeroTarjeta='    || COALESCE(v_numeroTarjeta, 'null') ||
+        ', ccv='              || COALESCE(v_ccv, 'null') ||
+        ', fechaVencimiento=' || COALESCE(v_fechaVencimiento, 'null')
+    );
+
+    RETURN TRUE;
+  END;
+END MODULE;

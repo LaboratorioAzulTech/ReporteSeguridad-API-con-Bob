@@ -1,0 +1,82 @@
+/**
+ * FinancialBackendService.esql
+ *
+ * Simulated FinancialBackendService for the security training laboratory.
+ *
+ * =============================================================================
+ * INTENTIONALLY VULNERABLE APPLICATION - SECURITY TRAINING LABORATORY
+ * =============================================================================
+ *
+ * VULNERABILITY 1: This service is exposed over plain HTTP (no TLS).
+ *                  Financial data (account numbers, card numbers, CVV) is
+ *                  transmitted in plaintext and can be intercepted.
+ *
+ * VULNERABILITY 2: The caller (CustomerInformationFlow) authenticates to
+ *                  this service using hardcoded Basic Auth credentials:
+ *                  Username : financial_api_user
+ *                  Password : DemoPassword123!
+ *                  These credentials are stored in plaintext in
+ *                  CustomerInformationFlow.esql (PrepareFinancialRequest module).
+ *                  NOTE: This service does NOT validate the Authorization header.
+ *                  Any caller can invoke this endpoint without credentials.
+ *
+ * VULNERABILITY 5: No input validation is performed on the identificacion
+ *                  field. Any value is accepted and processed.
+ *
+ * This service returns FICTITIOUS financial data only.
+ * No real financial credentials or account numbers are used.
+ * =============================================================================
+ */
+
+-- ============================================================
+-- Module: FinancialBackendService
+-- Purpose: Simulate a financial data backend service.
+--          Returns fictitious account number, card number, CVV,
+--          and expiration date for the given identificacion.
+--
+-- VULNERABILITY 2: Caller uses hardcoded credentials to reach this service.
+-- VULNERABILITY 5: identificacion is not validated before use.
+-- ============================================================
+CREATE COMPUTE MODULE FinancialBackendService
+  CREATE FUNCTION Main() RETURNS BOOLEAN
+  BEGIN
+    -- Read identificacion from request
+    -- VULNERABILITY 5: No validation - any value accepted as-is
+    DECLARE v_identificacion CHARACTER FIELDVALUE(InputRoot.JSON.Data.identificacion);
+
+    -- Build response with fictitious financial data
+    DELETE FIELD OutputRoot.JSON;
+    CREATE LASTCHILD OF OutputRoot DOMAIN 'JSON';
+    CREATE FIELD OutputRoot.JSON.Data;
+
+    -- Simulate a financial record lookup - returns fixed fictitious data
+    -- In a real service this would query a secure financial database
+    IF v_identificacion = '102340567' THEN
+      SET OutputRoot.JSON.Data.numeroCuenta     = '123456789012';
+      SET OutputRoot.JSON.Data.numeroTarjeta    = '4111111111111111';
+      SET OutputRoot.JSON.Data.ccv              = '123';
+      SET OutputRoot.JSON.Data.fechaVencimiento = '12/28';
+    ELSEIF v_identificacion = '209876543' THEN
+      SET OutputRoot.JSON.Data.numeroCuenta     = '987654321098';
+      SET OutputRoot.JSON.Data.numeroTarjeta    = '4222222222222222';
+      SET OutputRoot.JSON.Data.ccv              = '456';
+      SET OutputRoot.JSON.Data.fechaVencimiento = '06/27';
+    ELSEIF v_identificacion = '315987654' THEN
+      SET OutputRoot.JSON.Data.numeroCuenta     = '555666777888';
+      SET OutputRoot.JSON.Data.numeroTarjeta    = '4333333333333333';
+      SET OutputRoot.JSON.Data.ccv              = '789';
+      SET OutputRoot.JSON.Data.fechaVencimiento = '03/26';
+    ELSE
+      -- Default fictitious financial record for any other identification
+      SET OutputRoot.JSON.Data.numeroCuenta     = '000000000000';
+      SET OutputRoot.JSON.Data.numeroTarjeta    = '4000000000000000';
+      SET OutputRoot.JSON.Data.ccv              = '000';
+      SET OutputRoot.JSON.Data.fechaVencimiento = '01/25';
+    END IF;
+
+    SET OutputRoot.HTTPResponseHeader."Content-Type" = 'application/json';
+    SET OutputLocalEnvironment.Destination.HTTP.ReplyStatusCode = 200;
+
+    RETURN TRUE;
+  END;
+END MODULE;

@@ -1,0 +1,64 @@
+/**
+ * CustomerBackendService.esql
+ *
+ * Simulated CustomerBackendService for the security training laboratory.
+ *
+ * =============================================================================
+ * INTENTIONALLY VULNERABLE APPLICATION - SECURITY TRAINING LABORATORY
+ * =============================================================================
+ *
+ * VULNERABILITY 1: This service is exposed over plain HTTP (no TLS).
+ *                  Any traffic between the caller and this service is
+ *                  transmitted in plaintext and can be intercepted.
+ *
+ * VULNERABILITY 5: No input validation is performed on the identificacion
+ *                  field. Any value is accepted and processed.
+ *
+ * This service returns FICTITIOUS customer data only.
+ * No real customer information is used.
+ * =============================================================================
+ */
+
+-- ============================================================
+-- Module: CustomerBackendService
+-- Purpose: Simulate a customer data backend service.
+--          Returns fictitious customer name and address
+--          based on the identificacion received.
+--
+-- VULNERABILITY 5: identificacion is not validated before use.
+-- ============================================================
+CREATE COMPUTE MODULE CustomerBackendService
+  CREATE FUNCTION Main() RETURNS BOOLEAN
+  BEGIN
+    -- Read identificacion from request
+    -- VULNERABILITY 5: No validation - any value accepted as-is
+    DECLARE v_identificacion CHARACTER FIELDVALUE(InputRoot.JSON.Data.identificacion);
+
+    -- Build response with fictitious customer data
+    DELETE FIELD OutputRoot.JSON;
+    CREATE LASTCHILD OF OutputRoot DOMAIN 'JSON';
+    CREATE FIELD OutputRoot.JSON.Data;
+
+    -- Simulate a customer lookup - returns fixed fictitious data
+    -- In a real service this would query a database
+    IF v_identificacion = '102340567' THEN
+      SET OutputRoot.JSON.Data.nombre    = 'Carlos Ramirez';
+      SET OutputRoot.JSON.Data.direccion = 'San Jose, Costa Rica';
+    ELSEIF v_identificacion = '209876543' THEN
+      SET OutputRoot.JSON.Data.nombre    = 'Maria Gonzalez';
+      SET OutputRoot.JSON.Data.direccion = 'Alajuela, Costa Rica';
+    ELSEIF v_identificacion = '315987654' THEN
+      SET OutputRoot.JSON.Data.nombre    = 'Jose Rodriguez';
+      SET OutputRoot.JSON.Data.direccion = 'Heredia, Costa Rica';
+    ELSE
+      -- Default fictitious record for any other identification
+      SET OutputRoot.JSON.Data.nombre    = 'Cliente Demo';
+      SET OutputRoot.JSON.Data.direccion = 'San Jose, Costa Rica';
+    END IF;
+
+    SET OutputRoot.HTTPResponseHeader."Content-Type" = 'application/json';
+    SET OutputLocalEnvironment.Destination.HTTP.ReplyStatusCode = 200;
+
+    RETURN TRUE;
+  END;
+END MODULE;

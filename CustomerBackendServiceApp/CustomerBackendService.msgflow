@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0"
+  xmlns:xmi="http://www.omg.org/XMI"
+  xmlns:ComIbmWSInput.msgnode="ComIbmWSInput.msgnode"
+  xmlns:ComIbmWSReply.msgnode="ComIbmWSReply.msgnode"
+  xmlns:ComIbmCompute.msgnode="ComIbmCompute.msgnode"
+  xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore"
+  xmlns:eflow="http://www.ibm.com/wbi/2005/eflow"
+  xmlns:utility="http://www.ibm.com/wbi/2005/eflow_utility"
+  nsURI="CustomerBackendService.msgflow"
+  nsPrefix="CustomerBackendService.msgflow">
+  <eClassifiers xmi:type="eflow:FCMComposite" name="FCMComposite_1" nodeLayoutStyle="RECTANGLE">
+    <eSuperTypes href="http://www.ibm.com/wbi/2005/eflow#//FCMBlock"/>
+    <translation xmi:type="utility:TranslatableString" key="CustomerBackendService" bundleName="CustomerBackendService" pluginId="CustomerBackendServiceApp"/>
+    <composition>
+      <!-- VULNERABILITY 1: Exposed over plain HTTP (no TLS).
+           VULNERABILITY 4: No authentication required to call this endpoint. -->
+      <nodes xmi:type="ComIbmWSInput.msgnode:FCMComposite_1" xmi:id="FCMComposite_1_1" location="50,100"
+        URLSpecifier="/customer-backend/v1/lookup"
+        messageDomainProperty="JSON">
+        <translation xmi:type="utility:ConstantString" string="HTTP Input - /customer-backend/v1/lookup"/>
+      </nodes>
+
+      <!-- Returns simulated customer name and address for the given identificacion -->
+      <nodes xmi:type="ComIbmCompute.msgnode:FCMComposite_1" xmi:id="FCMComposite_1_2" location="300,100"
+        computeExpression="esql://routine/#CustomerBackendService.Main">
+        <translation xmi:type="utility:ConstantString" string="BuildCustomerResponse"/>
+      </nodes>
+
+      <nodes xmi:type="ComIbmWSReply.msgnode:FCMComposite_1" xmi:id="FCMComposite_1_3" location="550,100">
+        <translation xmi:type="utility:ConstantString" string="HTTP Reply"/>
+      </nodes>
+
+      <connections xmi:type="eflow:FCMConnection" xmi:id="FCMConnection_1"
+        sourceNode="FCMComposite_1_1" sourceTerminalName="OutTerminal.out"
+        targetNode="FCMComposite_1_2" targetTerminalName="InTerminal.in"/>
+      <connections xmi:type="eflow:FCMConnection" xmi:id="FCMConnection_2"
+        sourceNode="FCMComposite_1_2" sourceTerminalName="OutTerminal.out"
+        targetNode="FCMComposite_1_3" targetTerminalName="InTerminal.in"/>
+    </composition>
+    <propertyOrganizer/>
+    <stickyBoard>
+      <stickyNote location="25,25">
+        <body xmi:type="utility:ConstantString" string="CustomerBackendService - Simulated backend&#xA;&#xA;VULNERABILITY 1: Runs on HTTP only (no TLS)&#xA;VULNERABILITY 4: No authentication required to call this service&#xA;VULNERABILITY 5: No input validation on identificacion&#xA;"/>
+      </stickyNote>
+    </stickyBoard>
+  </eClassifiers>
+</ecore:EPackage>
